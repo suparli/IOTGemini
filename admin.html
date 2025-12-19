@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel Admin - IoT Data Logger</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        .modal-overlay { transition: opacity 0.3s ease; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .spinner { border: 4px solid rgba(0,0,0,.1); border-left-color: #4f46e5; animation: spin 1s linear infinite; }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <div id="loading-overlay" class="fixed inset-0 bg-white bg-opacity-75 flex items-center justify-center z-50 hidden">
+        <div class="spinner h-12 w-12 rounded-full"></div>
+    </div>
+
+    <div id="app-container" class="min-h-screen hidden">
+        <header class="bg-white shadow-sm sticky top-0 z-30">
+            <nav class="container mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center justify-between h-16">
+                    <div class="flex items-center"><svg class="h-8 w-8 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6a7.5 7.5 0 100 15 7.5 7.5 0 000-15z" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m1.5-6.75V5.25A2.25 2.25 0 0115 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><span class="ml-3 text-xl font-bold text-slate-900">Panel Admin</span></div>
+                    <a href="index.html" class="text-sm font-medium text-indigo-600 hover:text-indigo-800">Kembali ke Dasbor</a>
+                </div>
+            </nav>
+        </header>
+
+        <main class="container mx-auto p-4 sm:p-6 lg:p-8">
+            <div class="bg-white rounded-lg shadow p-6 mb-8">
+                <div class="flex justify-between items-center mb-4"><h2 class="text-2xl font-bold text-slate-900">Manajemen Tipe Perangkat</h2><button id="add-type-btn" class="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-md hover:bg-indigo-700">Tambah Tipe</button></div>
+                <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200"><thead class="bg-slate-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">Nama</th><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">Deskripsi</th><th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase">Aksi</th></tr></thead><tbody id="device-types-table" class="bg-white divide-y divide-slate-200"></tbody></table></div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex justify-between items-center mb-4"><h2 class="text-2xl font-bold text-slate-900">Manajemen Perangkat</h2><button id="add-device-btn" class="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-md hover:bg-indigo-700">Tambah Perangkat</button></div>
+                <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200"><thead class="bg-slate-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">Nama Perangkat</th><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">ID Unik</th><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">Tipe</th><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">Pengguna</th><th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase">Aksi</th></tr></thead><tbody id="devices-table" class="bg-white divide-y divide-slate-200"></tbody></table></div>
+            </div>
+        </main>
+
+        <div id="form-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-40">
+            <div class="bg-white rounded-lg shadow-xl w-full max-w-md"><div class="flex justify-between items-center p-4 border-b"><h3 id="modal-title" class="text-xl font-bold"></h3><button id="close-modal-btn" class="text-slate-500 hover:text-slate-800">&times;</button></div><div class="p-6"><form id="main-form" class="space-y-4"></form></div><div class="flex justify-end p-4 border-t bg-slate-50"><button id="cancel-btn" class="px-4 py-2 mr-2 bg-white border border-slate-300 text-slate-700 rounded-md hover:bg-slate-50">Batal</button><button id="save-btn" class="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-md hover:bg-indigo-700">Simpan</button></div></div>
+        </div>
+
+        <div id="config-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-40">
+            <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col"><div class="flex justify-between items-center p-4 border-b"><h3 id="config-modal-title" class="text-xl font-bold"></h3><button id="close-config-modal-btn" class="text-slate-500 hover:text-slate-800">&times;</button></div><div class="p-6 overflow-y-auto"><div class="mb-6"><div class="flex justify-between items-center mb-3"><h4 class="text-lg font-semibold">Parameter (Sensor)</h4><button id="add-parameter-btn" class="px-3 py-1 text-sm bg-blue-500 text-white rounded-md hover:bg-blue-600">Tambah Parameter</button></div><table class="min-w-full divide-y divide-slate-200 border"><thead class="bg-slate-50"><tr id="parameter-table-header"></tr></thead><tbody id="parameter-table-body" class="bg-white divide-y divide-slate-200"></tbody></table></div><div><div class="flex justify-between items-center mb-3"><h4 class="text-lg font-semibold">Kontrol (Aktuator)</h4><button id="add-control-btn" class="px-3 py-1 text-sm bg-blue-500 text-white rounded-md hover:bg-blue-600">Tambah Kontrol</button></div><table class="min-w-full divide-y divide-slate-200 border"><thead class="bg-slate-50"><tr id="control-table-header"></tr></thead><tbody id="control-table-body" class="bg-white divide-y divide-slate-200"></tbody></table></div></div><div class="flex justify-end p-4 border-t bg-slate-50"><button id="done-config-btn" class="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-md hover:bg-indigo-700">Selesai</button></div></div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // --- AUTHENTICATION CHECK ---
+    const loggedInUser = JSON.parse(sessionStorage.getItem('loggedInUser'));
+    if (!loggedInUser) {
+        window.location.href = 'login.html';
+        return;
+    }
+    document.getElementById('app-container').classList.remove('hidden');
+
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxBXFWsMkh6FvnUHvkOHkL39rMil9QD09C0FVZmILOFxUdXNMCeDueQjz--cMA19rML3Q/exec';
+
+    let APP_DATA = {};
+    let state = { editingType: null, editingDevice: null, configuringType: null, editingParam: null, editingControl: null };
+
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const deviceTypesTable = document.getElementById('device-types-table');
+    const devicesTable = document.getElementById('devices-table');
+    const addTypeBtn = document.getElementById('add-type-btn');
+    const addDeviceBtn = document.getElementById('add-device-btn');
+    const formModal = document.getElementById('form-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const mainForm = document.getElementById('main-form');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const saveBtn = document.getElementById('save-btn');
+    const configModal = document.getElementById('config-modal');
+    const configModalTitle = document.getElementById('config-modal-title');
+    const closeConfigModalBtn = document.getElementById('close-config-modal-btn');
+    const doneConfigBtn = document.getElementById('done-config-btn');
+    
+    function showLoader(show) {
+        loadingOverlay.classList.toggle('hidden', !show);
+    }
+    
+    async function apiCall(action, payload = {}) {
+        if (action === 'getAllData') {
+            payload.userId = loggedInUser.id;
+        }
+
+        if (SCRIPT_URL === 'PASTE_YOUR_GOOGLE_APPS_SCRIPT_URL_HERE') {
+            document.querySelector('main').innerHTML = `<div class="text-center p-8 bg-red-100 text-red-700 rounded-lg"><strong>Error:</strong> Harap masukkan URL Google Apps Script.</div>`;
+            return null;
+        }
+        showLoader(true);
+        try {
+            const response = await fetch(SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action, payload })
+            });
+            if (!response.ok) throw new Error(`Network error: ${response.statusText}`);
+            const result = await response.json();
+            if (result.status === 'error') throw new Error(result.message);
+            return result.data || result;
+        } catch (error) {
+            console.error(`API Call error for action "${action}":`, error);
+            alert(`Terjadi kesalahan: ${error.message}`);
+            return null;
+        } finally {
+            showLoader(false);
+        }
+    }
+
+    async function fetchData() {
+        const result = await apiCall('getAllData');
+        if (result) {
+            APP_DATA = result;
+            renderAllTables();
+        }
+    }
+
+    function renderAllTables() {
+        renderDeviceTypesTable();
+        renderDevicesTable();
+    }
+
+    function renderDeviceTypesTable() {
+        deviceTypesTable.innerHTML = APP_DATA.deviceTypes.map(type => `
+            <tr>
+                <td class="px-6 py-4 text-sm font-medium text-slate-900">${type.name}</td>
+                <td class="px-6 py-4 text-sm text-slate-500">${type.description || ''}</td>
+                <td class="px-6 py-4 text-right text-sm font-medium space-x-2">
+                    <button data-id="${type.id}" data-action="config-type" class="text-green-600 hover:text-green-900">Konfigurasi</button>
+                    <button data-id="${type.id}" data-action="edit-type" class="text-indigo-600 hover:text-indigo-900">Ubah</button>
+                    <button data-id="${type.id}" data-action="delete-type" class="text-red-600 hover:text-red-900">Hapus</button>
+                </td>
+            </tr>`).join('');
+    }
+
+    function renderDevicesTable() {
+        // NOTE: Di panel admin, kita menampilkan SEMUA perangkat, bahkan milik user lain,
+        // tapi hanya perangkat milik user yang login yang diambil dari API.
+        // Jika butuh menampilkan semua, logic di `getAllDataFiltered` di script perlu diubah.
+        devicesTable.innerHTML = APP_DATA.devices.map(device => {
+            const type = APP_DATA.deviceTypes.find(t => t.id === device.type_id)?.name || 'N/A';
+            const user = APP_DATA.users.find(u => u.id === device.user_id)?.email || 'N/A';
+            return `
+                <tr>
+                    <td class="px-6 py-4 text-sm font-medium text-slate-900">${device.name}</td>
+                    <td class="px-6 py-4 text-sm text-slate-500 font-mono">${device.unique_id}</td>
+                    <td class="px-6 py-4 text-sm text-slate-500">${type}</td>
+                    <td class="px-6 py-4 text-sm text-slate-500">${user}</td>
+                    <td class="px-6 py-4 text-right text-sm font-medium space-x-2">
+                        <button data-id="${device.id}" data-action="edit-device" class="text-indigo-600 hover:text-indigo-900">Ubah</button>
+                        <button data-id="${device.id}" data-action="delete-device" class="text-red-600 hover:text-red-900">Hapus</button>
+                    </td>
+                </tr>`;
+        }).join('');
+    }
+    
+    function renderConfigParameterTable() {
+        const typeId = state.configuringType.id;
+        const params = APP_DATA.parameters.filter(p => p.type_id === typeId);
+        document.getElementById('parameter-table-header').innerHTML = `<tr><th class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Nama</th><th class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Unit</th><th class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Agregasi</th><th class="px-4 py-2 text-right text-xs font-medium text-slate-500 uppercase">Aksi</th></tr>`;
+        document.getElementById('parameter-table-body').innerHTML = params.map(p => `
+            <tr>
+                <td class="px-4 py-2 text-sm">${p.name}</td>
+                <td class="px-4 py-2 text-sm">${p.unit}</td>
+                <td class="px-4 py-2 text-sm">${p.aggregation_method}</td>
+                <td class="px-4 py-2 text-right text-sm space-x-2">
+                    <button data-id="${p.id}" data-action="edit-parameter" class="text-indigo-600 hover:text-indigo-900">Ubah</button>
+                    <button data-id="${p.id}" data-action="delete-parameter" class="text-red-600 hover:text-red-900">Hapus</button>
+                </td>
+            </tr>
+        `).join('') || `<tr><td colspan="4" class="text-center py-4 text-slate-500">Belum ada parameter.</td></tr>`;
+    }
+
+    function renderConfigControlTable() {
+         const typeId = state.configuringType.id;
+        const controls = APP_DATA.controls.filter(c => c.type_id === typeId);
+        document.getElementById('control-table-header').innerHTML = `<tr><th class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Nama</th><th class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Tipe</th><th class="px-4 py-2 text-right text-xs font-medium text-slate-500 uppercase">Aksi</th></tr>`;
+        document.getElementById('control-table-body').innerHTML = controls.map(c => `
+             <tr>
+                <td class="px-4 py-2 text-sm">${c.name}</td>
+                <td class="px-4 py-2 text-sm">${c.control_type}</td>
+                <td class="px-4 py-2 text-right text-sm space-x-2">
+                    <button data-id="${c.id}" data-action="edit-control" class="text-indigo-600 hover:text-indigo-900">Ubah</button>
+                    <button data-id="${c.id}" data-action="delete-control" class="text-red-600 hover:text-red-900">Hapus</button>
+                </td>
+            </tr>
+        `).join('') || `<tr><td colspan="3" class="text-center py-4 text-slate-500">Belum ada kontrol.</td></tr>`;
+    }
+
+    function openModal(type, item = null) {
+        if (type === 'type') {
+            state.editingType = item;
+            modalTitle.textContent = item ? 'Edit Tipe Perangkat' : 'Tambah Tipe Perangkat';
+            mainForm.innerHTML = `
+                <input type="hidden" name="id" value="${item?.id || ''}">
+                <div><label class="block text-sm font-medium">Nama Tipe</label><input type="text" name="name" value="${item?.name || ''}" class="mt-1 block w-full border-slate-300 rounded-md" required></div>
+                <div><label class="block text-sm font-medium">Deskripsi</label><textarea name="description" class="mt-1 block w-full border-slate-300 rounded-md">${item?.description || ''}</textarea></div>
+            `;
+        } else if (type === 'device') {
+            state.editingDevice = item;
+            modalTitle.textContent = item ? 'Edit Perangkat' : 'Tambah Perangkat';
+            // Di admin panel, kita butuh semua user untuk assignment.
+            const allUsers = APP_DATA.users || [];
+            const typeOptions = APP_DATA.deviceTypes.map(t => `<option value="${t.id}" ${item?.type_id == t.id ? 'selected' : ''}>${t.name}</option>`).join('');
+            const userOptions = allUsers.map(u => `<option value="${u.id}" ${item?.user_id == u.id ? 'selected' : ''}>${u.email}</option>`).join('');
+            mainForm.innerHTML = `
+                <input type="hidden" name="id" value="${item?.id || ''}">
+                <div><label class="block text-sm font-medium">Nama Perangkat</label><input type="text" name="name" value="${item?.name || ''}" class="mt-1 block w-full border-slate-300 rounded-md" required></div>
+                <div><label class="block text-sm font-medium">ID Unik</label><input type="text" name="unique_id" value="${item?.unique_id || ''}" class="mt-1 block w-full border-slate-300 rounded-md" required></div>
+                <div><label class="block text-sm font-medium">Tipe Perangkat</label><select name="type_id" class="mt-1 block w-full border-slate-300 rounded-md" required>${typeOptions}</select></div>
+                <div><label class="block text-sm font-medium">Pengguna</label><select name="user_id" class="mt-1 block w-full border-slate-300 rounded-md" required>${userOptions}</select></div>
+            `;
+        } else if (type === 'parameter') {
+            state.editingParam = item;
+            modalTitle.textContent = item ? 'Edit Parameter' : 'Tambah Parameter';
+            mainForm.innerHTML = `
+                <input type="hidden" name="id" value="${item?.id || ''}">
+                 <input type="hidden" name="type_id" value="${state.configuringType.id}">
+                <div><label class="block text-sm font-medium">Nama Parameter</label><input type="text" name="name" value="${item?.name || ''}" class="mt-1 block w-full border-slate-300 rounded-md" required></div>
+                <div><label class="block text-sm font-medium">Unit</label><input type="text" name="unit" value="${item?.unit || ''}" class="mt-1 block w-full border-slate-300 rounded-md"></div>
+                <div><label class="block text-sm font-medium">Metode Agregasi</label><select name="aggregation_method" class="mt-1 block w-full border-slate-300 rounded-md">
+                    <option value="AVG" ${item?.aggregation_method === 'AVG' ? 'selected' : ''}>Rata-rata (AVG)</option>
+                    <option value="SUM" ${item?.aggregation_method === 'SUM' ? 'selected' : ''}>Jumlah (SUM)</option>
+                    <option value="LAST" ${item?.aggregation_method === 'LAST' ? 'selected' : ''}>Terakhir (LAST)</option>
+                </select></div>
+            `;
+        } else if (type === 'control') {
+            state.editingControl = item;
+            modalTitle.textContent = item ? 'Edit Kontrol' : 'Tambah Kontrol';
+            mainForm.innerHTML = `
+                <input type="hidden" name="id" value="${item?.id || ''}">
+                <input type="hidden" name="type_id" value="${state.configuringType.id}">
+                <div><label class="block text-sm font-medium">Nama Kontrol</label><input type="text" name="name" value="${item?.name || ''}" class="mt-1 block w-full border-slate-300 rounded-md" required></div>
+                <div><label class="block text-sm font-medium">Tipe Kontrol</label><select name="control_type" class="mt-1 block w-full border-slate-300 rounded-md">
+                     <option value="switch" ${item?.control_type === 'switch' ? 'selected' : ''}>Switch</option>
+                </select></div>
+            `;
+        }
+        formModal.classList.remove('hidden');
+    }
+
+    function closeModal() {
+        formModal.classList.add('hidden');
+        mainForm.reset();
+        state = { ...state, editingType: null, editingDevice: null, editingParam: null, editingControl: null };
+    }
+
+    function openConfigModal(type) {
+        state.configuringType = type;
+        configModalTitle.textContent = `Konfigurasi: ${type.name}`;
+        renderConfigParameterTable();
+        renderConfigControlTable();
+        configModal.classList.remove('hidden');
+    }
+
+    function closeConfigModal() {
+        configModal.classList.add('hidden');
+        state.configuringType = null;
+    }
+
+    async function handleSave() {
+        const formData = new FormData(mainForm);
+        const data = Object.fromEntries(formData.entries());
+        let action = '';
+
+        if (state.editingParam !== null || (mainForm.elements.aggregation_method && state.editingParam === null)) {
+            action = state.editingParam ? 'updateParameter' : 'addParameter';
+        } else if (state.editingControl !== null || (mainForm.elements.control_type && state.editingControl === null)) {
+            action = state.editingControl ? 'updateControl' : 'addControl';
+        } else if (state.editingType !== null || (state.editingType === null && mainForm.elements.description)) {
+            action = state.editingType ? 'updateDeviceType' : 'addDeviceType';
+        } else if (state.editingDevice !== null || (state.editingDevice === null && mainForm.elements.unique_id)) {
+            action = state.editingDevice ? 'updateDevice' : 'addDevice';
+        }
+
+        if(action) await apiCall(action, data);
+        
+        closeModal();
+        await fetchData(); 
+        if(state.configuringType) {
+            // Re-find the type from the refreshed data to ensure it's up to date
+            const refreshedType = APP_DATA.deviceTypes.find(t => t.id == state.configuringType.id);
+            if (refreshedType) {
+                state.configuringType = refreshedType; // Update state
+                renderConfigParameterTable();
+                renderConfigControlTable();
+            } else {
+                closeConfigModal(); // The type might have been deleted
+            }
+        }
+    }
+
+    async function handleDelete(type, id) {
+        if (!confirm('Apakah Anda yakin ingin menghapus item ini?')) return;
+        let action = `delete${type.charAt(0).toUpperCase() + type.slice(1)}`;
+        await apiCall(action, { id });
+        
+        const wasConfiguring = state.configuringType?.id;
+        await fetchData();
+
+        if(wasConfiguring) {
+             const refreshedType = APP_DATA.deviceTypes.find(t => t.id == wasConfiguring);
+             if(refreshedType) {
+                openConfigModal(refreshedType);
+             } else {
+                closeConfigModal();
+             }
+        }
+    }
+    
+    addTypeBtn.addEventListener('click', () => openModal('type'));
+    addDeviceBtn.addEventListener('click', () => openModal('device'));
+    closeModalBtn.addEventListener('click', closeModal);
+    cancelBtn.addEventListener('click', closeModal);
+    saveBtn.addEventListener('click', handleSave);
+    closeConfigModalBtn.addEventListener('click', closeConfigModal);
+    doneConfigBtn.addEventListener('click', closeConfigModal);
+    document.getElementById('add-parameter-btn').addEventListener('click', () => openModal('parameter'));
+    document.getElementById('add-control-btn').addEventListener('click', () => openModal('control'));
+    
+    document.body.addEventListener('click', e => {
+        const target = e.target.closest('button');
+        if (!target || !target.dataset.action) return;
+
+        const id = parseInt(target.dataset.id);
+        const action = target.dataset.action;
+        
+        const actionMap = {
+            'config-type': () => openConfigModal(APP_DATA.deviceTypes.find(t => t.id === id)),
+            'edit-type': () => openModal('type', APP_DATA.deviceTypes.find(t => t.id === id)),
+            'delete-type': () => handleDelete('DeviceType', id),
+            'edit-device': () => openModal('device', APP_DATA.devices.find(d => d.id === id)),
+            'delete-device': () => handleDelete('Device', id),
+            'edit-parameter': () => openModal('parameter', APP_DATA.parameters.find(p => p.id === id)),
+            'delete-parameter': () => handleDelete('Parameter', id),
+            'edit-control': () => openModal('control', APP_DATA.controls.find(c => c.id === id)),
+            'delete-control': () => handleDelete('Control', id)
+        };
+        
+        if (actionMap[action]) actionMap[action]();
+    });
+
+    fetchData();
+});
+</script>
+
+</body>
+</html>
+

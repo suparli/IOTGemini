@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dasbor IoT Data Logger</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        .chart-container { position: relative; width: 100%; height: 320px; max-height: 40vh; }
+        @media (min-width: 768px) { .chart-container { height: 400px; max-height: 50vh; } }
+        .nav-button-active { background-color: #4f46e5; color: white; }
+        .nav-button { transition: all 0.2s ease-in-out; border: 1px solid #d1d5db; border-radius: 0.375rem; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .spinner { border: 4px solid rgba(0,0,0,.1); border-left-color: #4f46e5; animation: spin 1s linear infinite; }
+        .pagination-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .modal-overlay { transition: opacity 0.3s ease; }
+        .toggle-bg { position: relative; transition-property: background-color; transition-duration: 150ms; }
+        .toggle-bg:after { content: ''; position: absolute; top: 0.125rem; left: 0.125rem; background-color: #fff; border: 1px solid #d1d5db; border-radius: 9999px; height: 1.25rem; width: 1.25rem; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); transition-property: transform; transition-duration: 150ms; }
+        input:checked + label .toggle-bg:after { transform: translateX(1rem); }
+        .toggle-bg { background-color: #e5e7eb; }
+        input:checked + label .toggle-bg { background-color: #4f46e5; }
+        #device-controls-grid .toggle-bg { background-color: #ef4444; }
+        #device-controls-grid input:checked + label .toggle-bg { background-color: #22c55e; }
+        .alert-cell { background-color: #fee2e2; color: #b91c1c; font-weight: 600; }
+        .modal-tab { @apply px-4 py-2 text-sm font-medium text-slate-500 border-b-2 border-transparent hover:text-slate-700 hover:border-slate-300; }
+        .modal-tab-active { @apply text-indigo-600 border-indigo-600; }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <div id="loading-overlay" class="fixed inset-0 bg-white bg-opacity-75 flex items-center justify-center z-50 hidden">
+        <div class="spinner h-12 w-12 rounded-full"></div>
+    </div>
+
+    <div id="app-container" class="min-h-screen hidden">
+        <header class="bg-white shadow-sm sticky top-0 z-10">
+            <nav class="container mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center justify-between h-16">
+                    <div class="flex items-center"><svg class="h-8 w-8 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6a7.5 7.5 0 100 15 7.5 7.5 0 000-15z" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m1.5-6.75V5.25A2.25 2.25 0 0115 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><span class="ml-3 text-xl font-bold text-slate-900">IoT Data Logger</span></div>
+                    <div class="flex items-center space-x-4"><a href="admin.html" class="text-sm font-medium text-slate-600 hover:text-indigo-600">Panel Admin</a><span id="user-email" class="text-sm font-medium text-slate-600 hidden sm:block border-l pl-4">user@example.com</span><button id="logout-btn" class="px-4 py-2 text-sm font-semibold text-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-50">Keluar</button></div>
+                </div>
+            </nav>
+        </header>
+
+        <main class="container mx-auto p-4 sm:p-6 lg:p-8">
+            <div id="device-list-view">
+                <div class="mb-6"><h1 class="text-3xl font-bold text-slate-900">Perangkat Saya</h1><p class="mt-2 text-slate-600">Pilih perangkat untuk melihat data telemetri. Data baru dari perangkat disimulasikan setiap 15 detik.</p></div>
+                <div id="device-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"></div>
+            </div>
+
+            <div id="device-detail-view" class="hidden">
+                 <div class="flex flex-wrap gap-4 justify-between items-start mb-6">
+                    <div><button id="back-to-list-btn" class="flex items-center text-sm font-medium text-indigo-600 hover:text-indigo-800 mb-4"><svg class="h-4 w-4 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>Kembali</button><h1 id="device-name-header" class="text-3xl font-bold text-slate-900"></h1><p id="device-type-subheader" class="mt-2 text-slate-600"></p></div>
+                    <button id="open-settings-modal-btn" class="mt-4 sm:mt-10 inline-flex items-center justify-center px-4 py-2 border border-slate-300 text-sm font-medium rounded-md shadow-sm text-slate-700 bg-white hover:bg-slate-50"><svg class="w-5 h-5 mr-2 text-slate-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.43.992a6.759 6.759 0 010 1.25c.008.378.137.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.333.183-.582.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.063-.374-.313-.686-.645-.87a6.52 6.52 0 01-.22-.127c-.324-.196-.72-.257-1.075-.124l-1.217.456a1.125 1.125 0 01-1.37-.49l-1.296-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.759 6.759 0 010-1.25c-.007-.378-.137-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>Pengaturan</button>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-sm mb-6"><h3 class="font-semibold text-lg mb-4">Filter Data</h3><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end"><div><label for="parameter-selector" class="block text-sm font-medium text-slate-700">Parameter & Kontrol Grafik</label><select id="parameter-selector" class="mt-1 block w-full border-slate-300 rounded-md shadow-sm"></select></div><div><label for="start-date" class="block text-sm font-medium text-slate-700">Tanggal Mulai</label><input type="date" id="start-date" class="mt-1 block w-full border-slate-300 rounded-md shadow-sm"></div><div><label for="end-date" class="block text-sm font-medium text-slate-700">Tanggal Selesai</label><input type="date" id="end-date" class="mt-1 block w-full border-slate-300 rounded-md shadow-sm"></div><div><label class="block text-sm font-medium text-slate-700 mb-1">Interval</label><div id="interval-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-2" role="group"><button data-interval="raw" class="nav-button w-full px-4 py-2 text-sm">Mentah</button><button data-interval="10m" class="nav-button w-full px-4 py-2 text-sm">10m</button><button data-interval="1h" class="nav-button w-full px-4 py-2 text-sm">1j</button><button data-interval="1d" class="nav-button w-full px-4 py-2 text-sm">1h</button></div></div></div></div>
+                <div id="device-controls-section" class="mb-6 hidden"><h2 class="text-xl font-semibold text-slate-900 mb-4">Kontrol Perangkat</h2><div id="device-controls-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"></div></div>
+                <div class="bg-white p-4 sm:p-6 rounded-lg shadow-sm mb-6"><h2 class="text-xl font-semibold text-slate-900 mb-4">Grafik Data Historis</h2><div class="chart-container"><canvas id="telemetry-chart"></canvas></div></div>
+                <div class="bg-white rounded-lg shadow-sm"><div class="flex justify-between items-center p-4 sm:p-6"><h2 class="text-xl font-semibold text-slate-900">Tabel Data Historis</h2><div class="flex items-center gap-2"><button id="export-csv-btn" class="px-3 py-1.5 text-sm font-semibold text-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-50 flex items-center gap-2"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>Ekspor CSV</button><button id="export-excel-btn" class="px-3 py-1.5 text-sm font-semibold text-green-700 border border-green-700 rounded-md hover:bg-green-50 flex items-center gap-2"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>Ekspor Excel</button></div></div><div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200"><thead class="bg-slate-50"><tr id="table-header"></tr></thead><tbody id="table-body" class="bg-white divide-y divide-slate-200"></tbody></table></div><div id="pagination-controls" class="flex items-center justify-between border-t border-slate-200 bg-white px-4 py-3 sm:px-6"><button id="prev-page-btn" class="pagination-btn relative inline-flex items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm">Sebelumnya</button><span id="page-info" class="text-sm text-slate-700"></span><button id="next-page-btn" class="pagination-btn relative ml-3 inline-flex items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm">Berikutnya</button></div></div>
+            </div>
+        </main>
+    </div>
+
+    <div id="settings-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-20"><div class="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col"><div class="flex justify-between items-center p-4 border-b"><h2 class="text-xl font-bold">Pengaturan & Otomatisasi</h2><button id="close-settings-modal-btn" class="text-slate-500 hover:text-slate-800"><svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg></button></div><div class="border-b border-slate-200"><nav id="modal-tabs" class="-mb-px flex space-x-6 px-6"><button data-tab="notifications" class="modal-tab modal-tab-active">Notifikasi</button><button id="automation-tab-btn" data-tab="automation" class="modal-tab">Otomatisasi</button></nav></div><div class="p-6 overflow-y-auto space-y-4 flex-1"><div id="notifications-tab-content"></div><div id="automation-tab-content" class="hidden"></div></div><div class="flex justify-end p-4 border-t bg-slate-50 rounded-b-lg"><button id="cancel-settings-btn" class="px-4 py-2 text-sm font-semibold border border-slate-300 rounded-md">Batal</button><button id="save-settings-btn" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 ml-2">Simpan</button></div></div></div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // --- AUTHENTICATION CHECK ---
+    const loggedInUser = JSON.parse(sessionStorage.getItem('loggedInUser'));
+    if (!loggedInUser) {
+        window.location.href = 'login.html';
+        return; // Hentikan eksekusi skrip jika tidak login
+    }
+    // Tampilkan aplikasi jika sudah login
+    document.getElementById('app-container').classList.remove('hidden');
+
+
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxBXFWsMkh6FvnUHvkOHkL39rMil9QD09C0FVZmILOFxUdXNMCeDueQjz--cMA19rML3Q/exec';
+
+    let APP_DATA = {};
+    let state = { currentView: 'device-list', selectedDeviceId: null, chartInstance: null, startDate: new Date(new Date().setDate(new Date().getDate() - 7)), endDate: new Date(), interval: 'raw', currentPage: 1, rowsPerPage: 10, processedDataForExport: [], activeModalTab: 'notifications' };
+    let telemetrySimulatorInterval = null;
+
+    // --- DOM ELEMENTS ---
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const deviceListView = document.getElementById('device-list-view');
+    const deviceDetailView = document.getElementById('device-detail-view');
+    const deviceGrid = document.getElementById('device-grid');
+    const backBtn = document.getElementById('back-to-list-btn');
+    const deviceNameHeader = document.getElementById('device-name-header');
+    const deviceTypeSubheader = document.getElementById('device-type-subheader');
+    const parameterSelector = document.getElementById('parameter-selector');
+    const startDateInput = document.getElementById('start-date');
+    const endDateInput = document.getElementById('end-date');
+    const intervalButtons = document.getElementById('interval-buttons');
+    const deviceControlsSection = document.getElementById('device-controls-section');
+    const deviceControlsGrid = document.getElementById('device-controls-grid');
+    const tableHeader = document.getElementById('table-header');
+    const tableBody = document.getElementById('table-body');
+    const paginationControls = document.getElementById('pagination-controls');
+    const prevPageBtn = document.getElementById('prev-page-btn');
+    const nextPageBtn = document.getElementById('next-page-btn');
+    const pageInfo = document.getElementById('page-info');
+    const settingsModal = document.getElementById('settings-modal');
+    const openSettingsModalBtn = document.getElementById('open-settings-modal-btn');
+    const closeSettingsModalBtn = document.getElementById('close-settings-modal-btn');
+    const modalTabs = document.getElementById('modal-tabs');
+    const automationTabBtn = document.getElementById('automation-tab-btn');
+    const notificationsTabContent = document.getElementById('notifications-tab-content');
+    const automationTabContent = document.getElementById('automation-tab-content');
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
+    const exportCsvBtn = document.getElementById('export-csv-btn');
+    const exportExcelBtn = document.getElementById('export-excel-btn');
+    const logoutBtn = document.getElementById('logout-btn');
+    
+    // --- API & DATA HANDLING ---
+    function showLoader(show) {
+        loadingOverlay.classList.toggle('hidden', !show);
+    }
+
+    async function apiCall(action, payload = {}) {
+        // Tambahkan userId ke setiap payload untuk otorisasi
+        if (action === 'getAllData') {
+            payload.userId = loggedInUser.id;
+        }
+
+        if (SCRIPT_URL === 'PASTE_YOUR_GOOGLE_APPS_SCRIPT_URL_HERE' && action === 'getAllData') {
+            document.querySelector('main').innerHTML = `<div class="col-span-full text-center p-8 bg-red-100 text-red-700 rounded-lg"><strong>Error:</strong> Harap masukkan URL Google Apps Script di dalam file index.html.</div>`;
+            return null;
+        }
+        
+        if (action !== 'addTelemetry' && action !== 'addControlLog') showLoader(true);
+
+        try {
+            const response = await fetch(SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action, payload })
+            });
+            if (!response.ok) throw new Error(`Network response error: ${response.statusText}`);
+            const result = await response.json();
+            if (result.status === 'error') throw new Error(result.message);
+            return result.data || result;
+        } catch (error) {
+            console.error(`Failed API call for action "${action}":`, error);
+            if (action === 'getAllData') {
+                 document.querySelector('main').innerHTML = `<div class="col-span-full text-center p-8 bg-red-100 text-red-700 rounded-lg">Gagal memuat data dari API. Periksa konsol untuk detail.</div>`;
+            } else {
+                alert(`Terjadi kesalahan: ${error.message}`);
+            }
+            return null;
+        } finally {
+            if (action !== 'addTelemetry' && action !== 'addControlLog') showLoader(false);
+        }
+    }
+    
+    function startTelemetrySimulator() {
+        if (telemetrySimulatorInterval) clearInterval(telemetrySimulatorInterval);
+        
+        telemetrySimulatorInterval = setInterval(async () => {
+            if (!APP_DATA.devices || APP_DATA.devices.length === 0) return;
+
+            const devicesWithParams = APP_DATA.devices.filter(d => getDeviceParameters(d.id).length > 0);
+            if (devicesWithParams.length === 0) return;
+            
+            const randomDevice = devicesWithParams[Math.floor(Math.random() * devicesWithParams.length)];
+            const deviceParams = getDeviceParameters(randomDevice.id);
+            const randomParam = deviceParams[Math.floor(Math.random() * deviceParams.length)];
+
+            let newValue;
+            if (randomParam.name.toLowerCase().includes('suhu')) {
+                newValue = (25 + Math.random() * 10).toFixed(2);
+            } else if (randomParam.name.toLowerCase().includes('hujan')) {
+                newValue = (Math.random() > 0.9 ? Math.random() * 20 : 0).toFixed(2);
+            } else {
+                 newValue = (Math.random() * 100).toFixed(2);
+            }
+
+            const telemetryPayload = {
+                recorded_at: new Date().toISOString(),
+                device_id: randomDevice.id,
+                parameter_id: randomParam.id,
+                value: newValue
+            };
+
+            // Tidak perlu menampilkan loader untuk simulasi background
+            await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'addTelemetry', payload: telemetryPayload }) });
+        }, 15000);
+    }
+    
+    // --- UI NAVIGATION & RENDERING ---
+    function navigate(view) {
+        state.currentView = view;
+        document.getElementById('device-list-view').classList.toggle('hidden', view !== 'device-list');
+        document.getElementById('device-detail-view').classList.toggle('hidden', view !== 'device-detail');
+    }
+
+    function renderDeviceList() {
+        const deviceGrid = document.getElementById('device-grid');
+        if (!APP_DATA.devices || APP_DATA.devices.length === 0) {
+            deviceGrid.innerHTML = `<div class="col-span-full text-center p-8 bg-slate-100 text-slate-500 rounded-lg">Anda belum memiliki perangkat. Tambahkan perangkat di Panel Admin.</div>`;
+            return;
+        }
+        deviceGrid.innerHTML = APP_DATA.devices.map(device => {
+            const deviceType = APP_DATA.deviceTypes.find(t => t.id === device.type_id);
+            return `<div class="bg-white rounded-lg shadow p-6 flex flex-col justify-between hover:shadow-lg transition-shadow">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900">${device.name}</h2>
+                    <p class="text-sm text-slate-500 mt-1">${deviceType?.name || 'Tipe Tidak Dikenal'}</p>
+                    <p class="text-xs text-slate-400 mt-2 font-mono">${device.unique_id}</p>
+                </div>
+                <button data-device-id="${device.id}" class="view-data-btn mt-4 w-full bg-indigo-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-indigo-700 transition-colors">Lihat Data</button>
+            </div>`;
+        }).join('');
+    }
+
+    function renderDeviceDetail() {
+        const device = APP_DATA.devices.find(d => d.id === state.selectedDeviceId);
+        if (!device) return navigate('device-list');
+        state.currentPage = 1;
+        const deviceType = APP_DATA.deviceTypes.find(t => t.id === device.type_id);
+        document.getElementById('device-name-header').textContent = device.name;
+        document.getElementById('device-type-subheader').textContent = `${deviceType?.name || 'Tipe Tidak Dikenal'} - ${device.unique_id}`;
+        populateUnifiedSelector(state.selectedDeviceId);
+        renderDeviceControls(state.selectedDeviceId);
+        updateDataView();
+    }
+
+    function populateUnifiedSelector(deviceId) {
+        const deviceParams = getDeviceParameters(deviceId);
+        const deviceControls = getDeviceControls(deviceId);
+
+        let optionsHtml = deviceParams.map(p => `<option value="param-${p.id}">${p.name}</option>`).join('');
+        optionsHtml += deviceControls.map(c => `<option value="control-${c.id}">[Kontrol] ${c.name}</option>`).join('');
+        
+        document.getElementById('parameter-selector').innerHTML = optionsHtml;
+    }
+
+    function renderDeviceControls(deviceId) {
+        const deviceControlsSection = document.getElementById('device-controls-section');
+        const deviceControlsGrid = document.getElementById('device-controls-grid');
+        const device = APP_DATA.devices.find(d => d.id === deviceId);
+        const controls = APP_DATA.controls.filter(c => c.type_id === device.type_id);
+        
+        deviceControlsSection.classList.toggle('hidden', controls.length === 0);
+        if (controls.length === 0) return;
+
+        deviceControlsGrid.innerHTML = controls.map(control => {
+            const controlState = APP_DATA.controlStates.find(cs => cs.deviceId === deviceId && cs.controlId === control.id);
+            const isChecked = controlState ? controlState.state === 1 : false;
+            return `<div class="bg-white rounded-lg shadow p-4">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-slate-800">${control.name}</span>
+                    <div>
+                        <input type="checkbox" id="control-toggle-${control.id}" data-control-id="${control.id}" class="hidden" ${isChecked ? 'checked' : ''}>
+                        <label for="control-toggle-${control.id}" class="flex items-center cursor-pointer">
+                            <span class="block w-10 h-6 rounded-full toggle-bg"></span>
+                        </label>
+                    </div>
+                </div>
+                <p id="control-status-${control.id}" class="text-sm text-slate-500 mt-2">Status: <span class="font-semibold">${isChecked ? 'Aktif' : 'Nonaktif'}</span></p>
+            </div>`;
+        }).join('');
+    }
+    
+    // --- DATA PROCESSING & VIEW UPDATES ---
+    function getDeviceParameters(deviceId) {
+        const device = APP_DATA.devices.find(d => d.id === deviceId);
+        return device ? APP_DATA.parameters.filter(p => p.type_id === device.type_id) : [];
+    }
+    
+    function getDeviceControls(deviceId) {
+        const device = APP_DATA.devices.find(d => d.id === deviceId);
+        return device ? APP_DATA.controls.filter(c => c.type_id === device.type_id) : [];
+    }
+
+    function updateDataView() {
+        if (!state.selectedDeviceId) return;
+        
+        const deviceParams = getDeviceParameters(state.selectedDeviceId);
+        const deviceControls = getDeviceControls(state.selectedDeviceId);
+        const start = state.startDate.setHours(0, 0, 0, 0);
+        const end = state.endDate.setHours(23, 59, 59, 999);
+
+        const filteredTelemetry = (APP_DATA.telemetry || []).filter(d => {
+            const time = new Date(d.recorded_at).getTime();
+            return d.device_id === state.selectedDeviceId && time >= start && time <= end;
+        });
+        
+        const filteredControlLogs = (APP_DATA.controlLogs || []).filter(d => {
+            const time = new Date(d.recorded_at).getTime();
+            return d.device_id === state.selectedDeviceId && time >= start && time <= end;
+        });
+
+        const unifiedData = [
+            ...filteredTelemetry.map(d => ({ ...d, type: 'param', value: d.value })),
+            ...filteredControlLogs.map(d => ({ ...d, type: 'control', value: d.state }))
+        ].sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at));
+
+        const processedData = aggregateUnifiedData(unifiedData, state.interval, deviceParams, deviceControls);
+        state.processedDataForExport = processedData;
+        
+        updateChart(processedData, deviceParams, deviceControls);
+        updateTable(processedData, deviceParams, deviceControls);
+    }
+    
+    function aggregateUnifiedData(data, interval, deviceParams, deviceControls) {
+        if (interval === 'raw' || !data.length) return data;
+        const intervalMs = { '10m': 600000, '1h': 3600000, '1d': 86400000 }[interval];
+        
+        const grouped = data.reduce((acc, d) => {
+            const bucketStart = Math.floor(new Date(d.recorded_at).getTime() / intervalMs) * intervalMs;
+            if (!acc[bucketStart]) {
+                acc[bucketStart] = { recorded_at: new Date(bucketStart).toISOString(), params: {}, controls: {} };
+                deviceParams.forEach(p => acc[bucketStart].params[p.id] = { values: [], method: p.aggregation_method });
+                deviceControls.forEach(c => acc[bucketStart].controls[c.id] = { values: [] });
+            }
+
+            if (d.type === 'param' && acc[bucketStart].params[d.parameter_id]) {
+                acc[bucketStart].params[d.parameter_id].values.push(d.value);
+            } else if (d.type === 'control' && acc[bucketStart].controls[d.control_id]) {
+                acc[bucketStart].controls[d.control_id].values.push(d.value);
+            }
+            return acc;
+        }, {});
+
+        return Object.values(grouped).map(bucket => {
+            const result = { recorded_at: bucket.recorded_at };
+            deviceParams.forEach(p => {
+                const paramData = bucket.params[p.id];
+                if (!paramData || paramData.values.length === 0) { result[`param-${p.id}`] = null; return; }
+                switch (paramData.method) {
+                    case 'SUM': result[`param-${p.id}`] = paramData.values.reduce((a, b) => a + b, 0); break;
+                    case 'AVG': result[`param-${p.id}`] = paramData.values.reduce((a, b) => a + b, 0) / paramData.values.length; break;
+                    default: result[`param-${p.id}`] = paramData.values[paramData.values.length - 1];
+                }
+            });
+            deviceControls.forEach(c => {
+                const controlData = bucket.controls[c.id];
+                result[`control-${c.id}`] = (controlData && controlData.values.length > 0) ? controlData.values[controlData.values.length - 1] : null;
+            });
+            return result;
+        });
+    }
+
+    function updateChart(data, deviceParams, deviceControls) {
+        if (state.chartInstance) state.chartInstance.destroy();
+        const ctx = document.getElementById('telemetry-chart').getContext('2d');
+        const selectedId = document.getElementById('parameter-selector').value;
+        const [type, id] = selectedId.split('-');
+
+        const selectedItem = type === 'param' 
+            ? deviceParams.find(p => p.id == id)
+            : deviceControls.find(c => c.id == id);
+        
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        if (!selectedItem || data.length === 0) return;
+
+        const chartData = data.map(d => {
+            let value = null;
+            if (state.interval === 'raw') {
+                if (type === 'param' && d.type === 'param' && d.parameter_id == id) value = d.value;
+                if (type === 'control' && d.type === 'control' && d.control_id == id) value = d.value;
+            } else {
+                value = d[selectedId];
+            }
+            return { x: new Date(d.recorded_at).getTime(), y: value };
+        }).filter(d => d.y !== null);
+
+        state.chartInstance = new Chart(ctx, {
+            type: 'line',
+            data: { datasets: [{
+                label: selectedItem.name + (type === 'param' ? ` (${selectedItem.unit})` : ''),
+                data: chartData,
+                borderColor: type === 'param' ? '#4f46e5' : '#f43f5e',
+                backgroundColor: type === 'param' ? '#4f46e533' : '#f43f5e33',
+                tension: 0.1,
+                stepped: type === 'control',
+                borderWidth: 2,
+                pointRadius: chartData.length < 100 ? 3 : 1,
+            }] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { 
+                    x: { type: 'time', time: { tooltipFormat: 'dd MMM yyyy, HH:mm' } }, 
+                    y: { beginAtZero: false, ticks: {
+                        callback: function(value) {
+                           if (type === 'control') return value === 1 ? 'Aktif' : 'Nonaktif';
+                           return value;
+                        }
+                    }} 
+                },
+                interaction: { mode: 'index', intersect: false },
+            }
+        });
+    }
+
+    function updateTable(data, deviceParams, deviceControls) {
+        const allHeaders = [...deviceParams, ...deviceControls];
+        tableHeader.innerHTML = `<tr><th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">Waktu</th>${allHeaders.map(h => `<th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase">${h.name} ${h.unit ? `(${h.unit})` : ''}</th>`).join('')}</tr>`;
+        
+        const reversedData = [...data].reverse();
+        const totalRows = reversedData.length;
+        const paginatedData = reversedData.slice((state.currentPage - 1) * state.rowsPerPage, state.currentPage * state.rowsPerPage);
+        
+        tableBody.innerHTML = paginatedData.map(d => {
+            let rowHtml = `<td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">${new Date(d.recorded_at).toLocaleString('id-ID')}</td>`;
+            deviceParams.forEach(p => {
+                let value = '-';
+                if (state.interval === 'raw') {
+                    if (d.type === 'param' && d.parameter_id === p.id) value = d.value;
+                } else {
+                    value = d[`param-${p.id}`] ?? '-';
+                }
+                const alertClass = isValueInAlert(state.selectedDeviceId, p.id, value) ? 'alert-cell' : '';
+                rowHtml += `<td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 ${alertClass}">${typeof value === 'number' ? value.toFixed(2) : value}</td>`;
+            });
+             deviceControls.forEach(c => {
+                let value = '-';
+                 if (state.interval === 'raw') {
+                     if (d.type === 'control' && d.control_id === c.id) value = d.value;
+                } else {
+                    value = d[`control-${c.id}`] ?? '-';
+                }
+                rowHtml += `<td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${value === 1 ? 'Aktif' : (value === 0 ? 'Nonaktif' : '-')}</td>`;
+            });
+            return `<tr>${rowHtml}</tr>`;
+        }).join('');
+
+        if (totalRows === 0) {
+            tableBody.innerHTML = `<tr><td colspan="${allHeaders.length + 1}" class="text-center py-4 text-slate-500">Tidak ada data untuk rentang waktu ini.</td></tr>`;
+        }
+        
+        renderPaginationControls(totalRows);
+    }
+    
+    function renderPaginationControls(totalRows) {
+        paginationControls.classList.toggle('hidden', totalRows === 0);
+        if(totalRows === 0) return;
+        const totalPages = Math.ceil(totalRows / state.rowsPerPage);
+        pageInfo.textContent = `Halaman ${state.currentPage} dari ${totalPages}`;
+        prevPageBtn.disabled = state.currentPage === 1;
+        nextPageBtn.disabled = state.currentPage === totalPages;
+    }
+    
+    function isValueInAlert(deviceId, parameterId, value) {
+        const setting = (APP_DATA.deviceParameterSettings || []).find(s => s.deviceId === deviceId && s.parameterId === parameterId);
+        if (!setting || !setting.enabled || value == null || typeof value !== 'number') return false;
+        const isBelowMin = setting.min !== null && value < setting.min;
+        const isAboveMax = setting.max !== null && value > setting.max;
+        return isBelowMin || isAboveMax;
+    }
+
+    // --- MODALS & SETTINGS ---
+    function openSettingsModal() {
+        const device = APP_DATA.devices.find(d => d.id === state.selectedDeviceId);
+        const controls = APP_DATA.controls.filter(c => c.type_id === device.type_id);
+        automationTabBtn.classList.toggle('hidden', controls.length === 0);
+        renderNotificationTabContent();
+        if(controls.length > 0) renderAutomationTabContent();
+        switchTab('notifications');
+        settingsModal.classList.remove('hidden');
+    }
+
+    function closeSettingsModal() {
+        settingsModal.classList.add('hidden');
+    }
+
+    function switchTab(tabName) {
+        state.activeModalTab = tabName;
+        modalTabs.querySelectorAll('.modal-tab').forEach(t => t.classList.remove('modal-tab-active'));
+        modalTabs.querySelector(`.modal-tab[data-tab="${tabName}"]`).classList.add('modal-tab-active');
+        notificationsTabContent.classList.toggle('hidden', tabName !== 'notifications');
+        automationTabContent.classList.toggle('hidden', tabName !== 'automation');
+    }
+
+    function renderNotificationTabContent() {
+        const deviceParams = getDeviceParameters(state.selectedDeviceId);
+        const settings = APP_DATA.deviceParameterSettings || [];
+        notificationsTabContent.innerHTML = deviceParams.map(p => {
+            const setting = settings.find(s => s.deviceId === state.selectedDeviceId && s.parameterId === p.id) || {};
+            const isChecked = setting.enabled || false;
+            return `<div data-parameter-id="${p.id}" class="p-4 border rounded-md">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold">${p.name}</span>
+                    <input type="checkbox" id="noti-toggle-${p.id}" class="hidden" ${isChecked ? 'checked' : ''}>
+                    <label for="noti-toggle-${p.id}" class="flex items-center cursor-pointer"><span class="block w-10 h-6 rounded-full toggle-bg"></span></label>
+                </div>
+                <div class="grid grid-cols-2 gap-4 mt-3">
+                    <div><label for="min-${p.id}" class="text-sm">Batas Minimum</label><input id="min-${p.id}" type="number" value="${setting.min ?? ''}" class="mt-1 w-full border-slate-300 rounded-md text-sm"></div>
+                    <div><label for="max-${p.id}" class="text-sm">Batas Maksimum</label><input id="max-${p.id}" type="number" value="${setting.max ?? ''}" class="mt-1 w-full border-slate-300 rounded-md text-sm"></div>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function renderAutomationTabContent() {
+        const deviceControls = getDeviceControls(state.selectedDeviceId);
+        const deviceParams = getDeviceParameters(state.selectedDeviceId);
+        const automations = APP_DATA.controlAutomations || [];
+
+        automationTabContent.innerHTML = deviceControls.map(c => {
+            const automation = automations.find(a => a.deviceId === state.selectedDeviceId && a.controlId === c.id) || {};
+            const isChecked = automation.enabled || false;
+            const paramOptions = deviceParams.map(p => `<option value="${p.id}" ${automation.monitorParameterId == p.id ? 'selected' : ''}>${p.name}</option>`).join('');
+
+            return `<div data-control-id="${c.id}" class="p-4 border rounded-md space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold">Otomatisasi untuk: ${c.name}</span>
+                    <input type="checkbox" id="auto-toggle-${c.id}" class="hidden" ${isChecked ? 'checked' : ''}>
+                    <label for="auto-toggle-${c.id}" class="flex items-center cursor-pointer"><span class="block w-10 h-6 rounded-full toggle-bg"></span></label>
+                </div>
+                <div>
+                    <label class="text-sm">Monitor Parameter</label>
+                    <select id="auto-param-${c.id}" class="mt-1 w-full border-slate-300 rounded-md text-sm">${paramOptions}</select>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="text-sm">Kondisi AKTIF</label>
+                        <div class="flex mt-1">
+                            <select id="auto-on-cond-${c.id}" class="border-slate-300 rounded-l-md text-sm">
+                                <option value=">=" ${automation.turnOnCondition === '>=' ? 'selected' : ''}>&gt;=</option>
+                                <option value="<=" ${automation.turnOnCondition === '<=' ? 'selected' : ''}>&lt;=</option>
+                            </select>
+                            <input id="auto-on-thres-${c.id}" type="number" value="${automation.turnOnThreshold ?? ''}" class="w-full border-slate-300 rounded-r-md text-sm">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-sm">Kondisi NONAKTIF</label>
+                         <div class="flex mt-1">
+                            <select id="auto-off-cond-${c.id}" class="border-slate-300 rounded-l-md text-sm">
+                                <option value=">=" ${automation.turnOffCondition === '>=' ? 'selected' : ''}>&gt;=</option>
+                                <option value="<=" ${automation.turnOffCondition === '<=' ? 'selected' : ''}>&lt;=</option>
+                            </select>
+                            <input id="auto-off-thres-${c.id}" type="number" value="${automation.turnOffThreshold ?? ''}" class="w-full border-slate-300 rounded-r-md text-sm">
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    async function saveSettings() {
+        let action, payload;
+        if (state.activeModalTab === 'notifications') {
+            action = 'saveNotificationSettings';
+            payload = Array.from(notificationsTabContent.querySelectorAll('[data-parameter-id]')).map(el => ({
+                deviceId: state.selectedDeviceId,
+                parameterId: parseInt(el.dataset.parameterId),
+                enabled: el.querySelector('input[type="checkbox"]').checked,
+                min: el.querySelector('input[id^="min-"]').value || null,
+                max: el.querySelector('input[id^="max-"]').value || null,
+            }));
+        } else {
+            action = 'saveAutomationSettings';
+            payload = Array.from(automationTabContent.querySelectorAll('[data-control-id]')).map(el => ({
+                 deviceId: state.selectedDeviceId,
+                 controlId: parseInt(el.dataset.controlId),
+                 enabled: el.querySelector('input[type="checkbox"]').checked,
+                 monitorParameterId: parseInt(el.querySelector('select[id^="auto-param-"]').value),
+                 turnOnCondition: el.querySelector('select[id^="auto-on-cond-"]').value,
+                 turnOnThreshold: parseFloat(el.querySelector('input[id^="auto-on-thres-"]').value) || null,
+                 turnOffCondition: el.querySelector('select[id^="auto-off-cond-"]').value,
+                 turnOffThreshold: parseFloat(el.querySelector('input[id^="auto-off-thres-"]').value) || null,
+            }));
+        }
+        
+        await apiCall(action, payload);
+        const result = await apiCall('getAllData');
+        if (result) APP_DATA = result;
+        
+        closeSettingsModal();
+        updateDataView();
+    }
+    
+    // --- EXPORT FUNCTION ---
+    function exportData(format) {
+        const device = APP_DATA.devices.find(d => d.id === state.selectedDeviceId);
+        if (!device || state.processedDataForExport.length === 0) {
+            alert('Tidak ada data untuk diekspor.');
+            return;
+        }
+
+        const deviceParams = getDeviceParameters(state.selectedDeviceId);
+        const deviceControls = getDeviceControls(state.selectedDeviceId);
+        const allHeaders = ['Waktu', ...deviceParams.map(p => `${p.name} (${p.unit || ''})`), ...deviceControls.map(c => c.name)];
+        
+        const dataToExport = state.processedDataForExport.map(d => {
+            const row = {};
+            row['Waktu'] = new Date(d.recorded_at).toLocaleString('id-ID');
+
+            deviceParams.forEach(p => {
+                let value;
+                if (state.interval === 'raw') {
+                    value = (d.type === 'param' && d.parameter_id === p.id) ? d.value : null;
+                } else {
+                    value = d[`param-${p.id}`];
+                }
+                row[`${p.name} (${p.unit || ''})`] = (value !== null && value !== undefined) ? (typeof value === 'number' ? value.toFixed(2) : value) : '';
+            });
+
+            deviceControls.forEach(c => {
+                let value;
+                if (state.interval === 'raw') {
+                    value = (d.type === 'control' && d.control_id === c.id) ? d.value : null;
+                } else {
+                    value = d[`control-${c.id}`];
+                }
+                row[c.name] = (value === 1) ? 'Aktif' : ((value === 0) ? 'Nonaktif' : '');
+            });
+            return row;
+        });
+
+        const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "Data Historis");
+
+        const fileName = `${device.name.replace(/\s/g, '_')}_${new Date().toISOString().split('T')[0]}.${format}`;
+        XLSX.writeFile(workbook, fileName);
+    }
+
+
+    // --- EVENT LISTENERS ---
+    deviceGrid.addEventListener('click', e => {
+        const btn = e.target.closest('.view-data-btn');
+        if (btn) { state.selectedDeviceId = parseInt(btn.dataset.deviceId); renderDeviceDetail(); navigate('device-detail'); }
+    });
+    backBtn.addEventListener('click', () => navigate('device-list'));
+    [parameterSelector, startDateInput, endDateInput].forEach(el => el.addEventListener('change', () => {
+        if(el.id === 'start-date') state.startDate = el.valueAsDate;
+        if(el.id === 'end-date') state.endDate = el.valueAsDate;
+        state.currentPage = 1;
+        updateDataView();
+    }));
+    intervalButtons.addEventListener('click', e => {
+        if (e.target.tagName === 'BUTTON') {
+            state.interval = e.target.dataset.interval;
+            intervalButtons.querySelector('.nav-button-active')?.classList.remove('nav-button-active');
+            e.target.classList.add('nav-button-active');
+            state.currentPage = 1;
+            updateDataView();
+        }
+    });
+    deviceControlsGrid.addEventListener('change', async e => {
+        if (e.target.type === 'checkbox') {
+            const controlId = parseInt(e.target.dataset.controlId);
+            const newState = e.target.checked ? 1 : 0;
+            document.querySelector(`#control-status-${controlId} span`).textContent = e.target.checked ? 'Aktif' : 'Nonaktif';
+
+            const statePayload = { deviceId: state.selectedDeviceId, controlId: controlId, state: newState };
+            await apiCall('updateControlState', statePayload);
+            
+            const logPayload = { deviceId: state.selectedDeviceId, controlId: controlId, state: newState, recorded_at: new Date().toISOString() };
+            await apiCall('addControlLog', logPayload);
+
+            let controlState = APP_DATA.controlStates.find(cs => cs.deviceId === statePayload.deviceId && cs.controlId === controlId);
+            if (controlState) controlState.state = newState; else APP_DATA.controlStates.push(statePayload);
+            if (!APP_DATA.controlLogs) APP_DATA.controlLogs = [];
+            APP_DATA.controlLogs.push(logPayload);
+            
+            updateDataView();
+        }
+    });
+    prevPageBtn.addEventListener('click', () => { if(state.currentPage > 1) { state.currentPage--; updateTable(state.processedDataForExport, getDeviceParameters(state.selectedDeviceId), getDeviceControls(state.selectedDeviceId)); } });
+    nextPageBtn.addEventListener('click', () => { const totalRows = state.processedDataForExport.length; const totalPages = Math.ceil(totalRows / state.rowsPerPage); if(state.currentPage < totalPages) { state.currentPage++; updateTable(state.processedDataForExport, getDeviceParameters(state.selectedDeviceId), getDeviceControls(state.selectedDeviceId)); } });
+    openSettingsModalBtn.addEventListener('click', openSettingsModal);
+    closeSettingsModalBtn.addEventListener('click', closeSettingsModal);
+    cancelSettingsBtn.addEventListener('click', closeSettingsModal);
+    saveSettingsBtn.addEventListener('click', saveSettings);
+    modalTabs.addEventListener('click', e => { if(e.target.classList.contains('modal-tab')) switchTab(e.target.dataset.tab); });
+    exportCsvBtn.addEventListener('click', () => exportData('csv'));
+    exportExcelBtn.addEventListener('click', () => exportData('xlsx'));
+    logoutBtn.addEventListener('click', () => {
+        sessionStorage.removeItem('loggedInUser');
+        window.location.href = 'login.html';
+    });
+
+    // --- INITIALIZATION ---
+    async function init() {
+        document.getElementById('user-email').textContent = loggedInUser.email;
+        const result = await apiCall('getAllData');
+        if (result) {
+            APP_DATA = result;
+            startDateInput.valueAsDate = state.startDate;
+            endDateInput.valueAsDate = state.endDate;
+            intervalButtons.querySelector(`[data-interval="${state.interval}"]`).classList.add('nav-button-active');
+            renderDeviceList();
+            navigate('device-list');
+            startTelemetrySimulator();
+        }
+    }
+
+    init();
+});
+</script>
+
+</body>
+</html>
+
